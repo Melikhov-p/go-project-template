@@ -1,17 +1,37 @@
+// Package config загружает конфигурацию приложения из YAML-файла и переменных окружения.
 package config
 
-import "fmt"
+import (
+	"fmt"
+	"os"
 
+	"github.com/ilyakaznacheev/cleanenv"
+)
+
+// configPathEnv — переменная окружения с путём к YAML-конфигу (необязательна).
+const configPathEnv = "CONFIG_PATH"
+
+// Config — корневая конфигурация приложения.
 type Config struct {
-	Address  string `yaml:"address"`
-	Port     string `yaml:"port"`
-	LogLevel string `yaml:"log_level"`
+	HTTP   HTTP   `yaml:"http"`
+	Logger Logger `yaml:"logger"`
 }
 
-func (c *Config) GetServerAddress() string {
-	return fmt.Sprintf("%s:%s", c.Address, c.Port)
-}
+// Load читает конфигурацию. Приоритет: переменные окружения, затем YAML из CONFIG_PATH, затем значения по умолчанию.
+func Load() (*Config, error) {
+	var cfg Config
 
-func (c *Config) GetLogLevel() string {
-	return c.LogLevel
+	if path := os.Getenv(configPathEnv); path != "" {
+		if err := cleanenv.ReadConfig(path, &cfg); err != nil {
+			return nil, fmt.Errorf("read config %q: %w", path, err)
+		}
+
+		return &cfg, nil
+	}
+
+	if err := cleanenv.ReadEnv(&cfg); err != nil {
+		return nil, fmt.Errorf("read env: %w", err)
+	}
+
+	return &cfg, nil
 }

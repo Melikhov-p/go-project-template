@@ -1,0 +1,12 @@
+# Конфиг mockery v3. Добавляйте интерфейсы в packages, например:
+#
+# packages:
+#   github.com/me/app/internal/service:
+#     interfaces:
+#       UserRepository:
+template: testify
+dir: '{{.InterfaceDir}}/mocks'
+filename: 'mock_{{.InterfaceName}}.go'
+pkgname: mocks
+structname: 'Mock{{.InterfaceName}}'
+packages: {}

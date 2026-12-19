@@ -1,0 +1,240 @@
+version: '3'
+
+# Переменные из .env (GOOSE_*, POSTGRES_* и т.п.) доступны задачам; файл необязателен.
+dotenv: ['.env']
+
+vars:
+  GO_VERSION: '1.27'
+  GOLANGCI_LINT_VERSION: 'v2.16.0'
+  GOVULNCHECK_VERSION: 'v1.11.0'
+  GITLEAKS_VERSION: 'v8.30.1'
+  MOCKERY_VERSION: 'v3.9.2'
+  GOOSE_VERSION: 'v3.30.2'
+
+  BIN_DIR: '{{.ROOT_DIR}}/bin'
+  GOLANGCI_LINT: '{{.BIN_DIR}}/golangci-lint/{{.GOLANGCI_LINT_VERSION}}/golangci-lint'
+  GOVULNCHECK: '{{.BIN_DIR}}/govulncheck/{{.GOVULNCHECK_VERSION}}/govulncheck'
+  GITLEAKS: '{{.BIN_DIR}}/gitleaks/{{.GITLEAKS_VERSION}}/gitleaks'
+  MOCKERY: '{{.BIN_DIR}}/mockery/{{.MOCKERY_VERSION}}/mockery'
+  GOOSE: '{{.BIN_DIR}}/goose/{{.GOOSE_VERSION}}/goose'
+
+  COVERAGE_DIR: '{{.ROOT_DIR}}/coverage'
+  COVERAGE_FILE: '{{.COVERAGE_DIR}}/coverage.out'
+  COVERAGE_THRESHOLD: '40'
+
+  MIGRATIONS_DIR: '{{.ROOT_DIR}}/migrations'
+  IMAGE: 'app:dev'
+
+  # Реестр инструментов для tools:install. Ставятся в bin/<имя>/<версия>/,
+  # прочие версии сносятся, поэтому смена *_VERSION сама триггерит переустановку.
+  TOOLS:
+    - {name: golangci-lint, version: '{{.GOLANGCI_LINT_VERSION}}', pkg: 'github.com/golangci/golangci-lint/v2/cmd/golangci-lint'}
+    - {name: govulncheck,   version: '{{.GOVULNCHECK_VERSION}}',   pkg: 'golang.org/x/vuln/cmd/govulncheck'}
+    - {name: gitleaks,      version: '{{.GITLEAKS_VERSION}}',      pkg: 'github.com/zricethezav/gitleaks/v8'}
+    - {name: mockery,       version: '{{.MOCKERY_VERSION}}',       pkg: 'github.com/vektra/mockery/v3'}
+    - {name: goose,         version: '{{.GOOSE_VERSION}}',         pkg: 'github.com/pressly/goose/v3/cmd/goose'}
+
+tasks:
+  default:
+    desc: "Показывает список задач"
+    silent: true
+    cmds:
+      - task --list
+
+  project:prepare:
+    desc: "Готовит проект из шаблона: task project:prepare MODULE=github.com/me/app"
+    requires:
+      vars: [MODULE]
+    vars:
+      # Путь модуля шаблона; точки экранированы, так как значение идёт в regexp для sed.
+      TEMPLATE_MODULE: 'github\.com/Melikhov-p/go-project-template'
+    preconditions:
+      - sh: test ! -f go.mod
+        msg: "go.mod уже существует: проект уже подготовлен"
+    cmds:
+      - echo '🔧 Заменяем путь модуля на {{.MODULE}}...'
+      # Taskfile и README исключены: они описывают шаблон и должны остаться как есть.
+      - |
+        grep -rlI --exclude-dir=.git --exclude-dir=bin --exclude-dir=coverage \
+          --exclude=Taskfile.yaml --exclude=README.md '{{.TEMPLATE_MODULE}}' . \
+          | xargs -r sed -i 's#{{.TEMPLATE_MODULE}}#{{.MODULE}}#g'
+      - go mod init {{.MODULE}}
+      - task: deps:update
+
+  tools:install:
+    desc: "Устанавливает версионируемые инструменты в bin/<имя>/<версия>/"
+    cmds:
+      - for: { var: TOOLS }
+        cmd: |
+          echo "📦 Устанавливаем {{.ITEM.name}} {{.ITEM.version}}..."
+          GOBIN="{{.BIN_DIR}}/{{.ITEM.name}}/{{.ITEM.version}}" go install "{{.ITEM.pkg}}@{{.ITEM.version}}"
+          for d in "{{.BIN_DIR}}/{{.ITEM.name}}"/*/; do
+            [ -d "$d" ] || continue
+            [ "$(basename "$d")" = "{{.ITEM.version}}" ] || rm -rf "$d"
+          done
+      # Версия Go, которой собраны инструменты: после её смены ставим заново,
+      # иначе golangci-lint, собранный старым Go, не проверит код под новый.
+      - go env GOVERSION > "{{.BIN_DIR}}/.go-version"
+    status:
+      - test "$(cat "{{.BIN_DIR}}/.go-version" 2>/dev/null)" = "$(go env GOVERSION)"
+      - test -x {{.GOLANGCI_LINT}}
+      - test -x {{.GOVULNCHECK}}
+      - test -x {{.GITLEAKS}}
+      - test -x {{.MOCKERY}}
+      - test -x {{.GOOSE}}
+
+  setup:
+    desc: "Устанавливает все инструменты"
+    deps: [tools:install]
+
+  deps:update:
+    desc: "Обновляет зависимости до последних версий и делает go mod tidy"
+    cmds:
+      - go mod tidy
+      - go get -u ./...
+      - go mod tidy -compat={{.GO_VERSION}}
+
+  format:
+    desc: "Форматирует код (gofumpt + gci через golangci-lint fmt)"
+    deps: [tools:install]
+    cmds:
+      - '{{.GOLANGCI_LINT}} fmt --config=.golangci.yml'
+
+  format:check:
+    desc: "Проверяет форматирование, падает если нужно переформатировать"
+    deps: [tools:install]
+    cmds:
+      - '{{.GOLANGCI_LINT}} fmt --diff --config=.golangci.yml'
+
+  lint:
+    desc: "Запускает golangci-lint"
+    deps: [tools:install]
+    cmds:
+      - '{{.GOLANGCI_LINT}} run --allow-parallel-runners --config=.golangci.yml ./...'
+
+  build:
+    desc: "Собирает бинарник в bin/app"
+    cmds:
+      - go build -o {{.BIN_DIR}}/app ./cmd/app
+
+  run:
+    desc: "Запускает приложение (конфиг: CONFIG_PATH=config.local.yaml)"
+    env:
+      CONFIG_PATH: '{{.CONFIG_PATH | default "config.local.yaml"}}'
+    cmds:
+      - go run ./cmd/app
+
+  mocks:
+    desc: "Генерирует моки (mockery, конфиг .mockery.yml)"
+    deps: [tools:install]
+    cmds:
+      # Пока в .mockery.yml нет интерфейсов, mockery падает на пустом packages: пропускаем.
+      - |
+        if grep -qE '^packages: *\{\}' .mockery.yml; then
+          echo "ℹ️  В .mockery.yml нет интерфейсов, пропускаем"
+        else
+          {{.MOCKERY}}
+        fi
+
+  test:
+    desc: "Запускает тесты с race-детектором"
+    cmds:
+      - go test -race -count=1 ./...
+
+  test:coverage:
+    desc: "Тесты с покрытием и проверкой порога COVERAGE_THRESHOLD"
+    vars:
+      # Моки и точка входа не считаются.
+      COVER_PACKAGES:
+        sh: go list ./... | grep -v -E '/(mocks|cmd)(/|$)' | tr '\n' ',' | sed 's/,$//'
+    cmds:
+      - rm -rf {{.COVERAGE_DIR}} && mkdir -p {{.COVERAGE_DIR}}
+      - go test -race -covermode=atomic -coverprofile={{.COVERAGE_FILE}} -coverpkg={{.COVER_PACKAGES}} ./...
+      - go tool cover -func={{.COVERAGE_FILE}} | tail -n1
+      - task: coverage:threshold
+
+  coverage:threshold:
+    desc: "Сверяет общее покрытие с порогом (без запуска тестов)"
+    vars:
+      COVERAGE:
+        sh: go tool cover -func={{.COVERAGE_FILE}} | tail -n1 | awk '{print $NF}' | tr -d '%'
+    preconditions:
+      - sh: test -f {{.COVERAGE_FILE}}
+        msg: "Файл покрытия не найден: сначала task test:coverage"
+    cmds:
+      - echo "🧾 Покрытие {{.COVERAGE}}% | порог {{.COVERAGE_THRESHOLD}}%"
+      - awk -v c="{{.COVERAGE}}" -v t="{{.COVERAGE_THRESHOLD}}" 'BEGIN { exit !(c >= t) }'
+
+  coverage:html:
+    desc: "Генерирует HTML-отчёт покрытия"
+    deps: [test:coverage]
+    cmds:
+      - go tool cover -html={{.COVERAGE_FILE}} -o {{.COVERAGE_DIR}}/coverage.html
+      - echo "🌐 {{.COVERAGE_DIR}}/coverage.html"
+
+  vuln:
+    desc: "Ищет известные уязвимости в зависимостях (govulncheck)"
+    deps: [tools:install]
+    cmds:
+      - '{{.GOVULNCHECK}} ./...'
+
+  secrets:
+    desc: "Ищет секреты в файлах проекта (gitleaks)"
+    deps: [tools:install]
+    cmds:
+      - '{{.GITLEAKS}} dir . --no-banner --redact'
+
+  check:
+    desc: "Полная проверка перед коммитом: формат, линт, тесты, уязвимости, секреты"
+    cmds:
+      - task: format:check
+      - task: lint
+      - task: test:coverage
+      - task: vuln
+      - task: secrets
+
+  migrate:create:
+    desc: "Создаёт SQL-миграцию: task migrate:create NAME=create_users"
+    deps: [tools:install]
+    requires:
+      vars: [NAME]
+    cmds:
+      - '{{.GOOSE}} -dir {{.MIGRATIONS_DIR}} create {{.NAME}} sql'
+
+  migrate:up:
+    desc: "Применяет миграции (GOOSE_DRIVER и GOOSE_DBSTRING из .env)"
+    deps: [tools:install]
+    cmds:
+      - '{{.GOOSE}} -dir {{.MIGRATIONS_DIR}} up'
+
+  migrate:down:
+    desc: "Откатывает последнюю миграцию"
+    deps: [tools:install]
+    cmds:
+      - '{{.GOOSE}} -dir {{.MIGRATIONS_DIR}} down'
+
+  migrate:status:
+    desc: "Показывает статус миграций"
+    deps: [tools:install]
+    cmds:
+      - '{{.GOOSE}} -dir {{.MIGRATIONS_DIR}} status'
+
+  docker:build:
+    desc: "Собирает Docker-образ"
+    cmds:
+      - docker build --build-arg GO_VERSION={{.GO_VERSION}} -t {{.IMAGE}} .
+
+  compose:up:
+    desc: "Поднимает приложение в docker compose"
+    cmds:
+      - docker compose up --build -d
+
+  compose:up:postgres:
+    desc: "Поднимает приложение и PostgreSQL (профиль postgres)"
+    cmds:
+      - docker compose --profile postgres up --build -d
+
+  compose:down:
+    desc: "Останавливает docker compose (тома сохраняются)"
+    cmds:
+      - docker compose --profile postgres down

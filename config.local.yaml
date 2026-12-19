@@ -1,0 +1,12 @@
+http:
+  host: 127.0.0.1
+  port: "8080"
+  read_header_timeout: 5s
+  read_timeout: 15s
+  write_timeout: 15s
+  idle_timeout: 60s
+  shutdown_timeout: 5s
+
+logger:
+  level: debug
+  format: text

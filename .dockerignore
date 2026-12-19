@@ -1,0 +1,9 @@
+.git
+.idea
+.vscode
+bin
+coverage
+.env
+*.md
+compose.yaml
+Dockerfile

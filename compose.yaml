@@ -1,0 +1,36 @@
+services:
+  app:
+    build:
+      context: .
+      args:
+        GO_VERSION: "1.27"
+    image: app:dev
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HTTP_PORT: "8080"
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+    restart: unless-stopped
+
+  # Запускается только с профилем: docker compose --profile postgres up
+  postgres:
+    profiles: [postgres]
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app}
+      POSTGRES_DB: ${POSTGRES_DB:-app}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-app} -d ${POSTGRES_DB:-app}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:

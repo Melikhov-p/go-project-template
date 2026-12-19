@@ -1,7 +1,7 @@
 # This file is licensed under the terms of the MIT license https://opensource.org/license/mit
 # Copyright (c) 2021-2025 Marat Reymers
 
-## Golden config for golangci-lint v2.0.2
+## Golden config for golangci-lint v2
 #
 # This is the best config for golangci-lint based on my experience and opinion.
 # It is very strict, but not extremely strict.
@@ -13,58 +13,14 @@
 version: "2"
 
 issues:
-  # Максимальное количество проблем с одинаковым текстом.
-  # Set to 0 to disable.
-  # Default: 3
+  # Максимальное количество проблем с одинаковым текстом (0 — без лимита).
   max-same-issues: 100
-
-    #formatters:
-    #  enable:
-    #- goimports # checks if the code and import statements are formatted according to the 'goimports' command
-    #- golines # checks if code is formatted, and fixes long lines
-
-    ## you may want to enable
-    #- gci # checks if code and import statements are formatted, with additional rules
-    #- gofmt # checks if the code is formatted according to 'gofmt' command
-
-    ## disabled
-    #- gofumpt # [replaced by goimports, gofumports is not available yet] checks if code and import statements are formatted, with additional rules
-
-  # All settings can be found here https://github.com/golangci/golangci-lint/blob/HEAD/.golangci.reference.yml
-#  settings:
-#    goimports:
-#      # A list of prefixes, which, if set, checks import paths
-#      # with the given prefixes are grouped after 3rd-party packages.
-#      # Default: []
-#      local-prefixes:
-#        - github.com/my/project
 
 linters:
   exclusions:
     paths:
       - ".*generated\\.go"
       - ".*test\\.go"
-
-    rules:
-      - path: "onyma-soap/onyma.go"
-        linters:
-          - gosec
-      - path: "swaggo/.*/methods.go"
-        linters:
-          - godot
-      - path: "swaggo/module.go"
-        linters:
-          - gosec
-      - path: "errors/errors.go"
-        linters:
-          - errname
-      - path: "isiv/data.go"
-        linters:
-          - recvcheck # игнорирование указателей и не указателей, нужно для правильного маршаллинга/анмаршаллинга
-      - path: "microsoft-dynamics/employee.go"
-        linters:
-          - recvcheck # игнорирование указателей и не указателей, нужно для правильного маршаллинга/анмаршаллинга
-
 
   enable:
     - asasalint # checks for pass []any as any in variadic func(...any)
@@ -245,7 +201,7 @@ linters:
       # Default: [ switch ]
       check:
         #- switch # что-то вроде проверки, что switch проверил все варианты (мешается)
-        - map
+        - mapliteral
 
     exhaustruct:
       # List of regular expressions to exclude struct packages and their names from checks.
@@ -468,3 +424,18 @@ linters:
 #          - gosec
 #          - noctx
 #          - wrapcheck
+
+formatters:
+  enable:
+    - gofumpt # строгая версия gofmt
+    - gci # порядок импортов
+  settings:
+    gofumpt:
+      extra:
+        group-params: true
+        clothe-returns: true
+    gci:
+      sections:
+        - Standard
+        - Default
+        - Prefix(github.com/Melikhov-p/go-project-template) # локальные импорты; project:prepare заменит на ваш модуль

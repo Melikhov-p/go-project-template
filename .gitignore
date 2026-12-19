@@ -25,3 +25,11 @@ Thumbs.db
 
 # === Linters cache ===
 /golangci-lint
+
+# === Build, tools & coverage ===
+/bin/
+/coverage/
+
+# === Local config & secrets ===
+.env
+*.db

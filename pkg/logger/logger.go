@@ -1,37 +1,44 @@
+// Package logger настраивает slog.
 package logger
 
 import (
 	"fmt"
-	"time"
-
-	"go.uber.org/zap"
-	"go.uber.org/zap/zapcore"
+	"io"
+	"log/slog"
+	"strings"
 )
 
-// BuildLogger строит zap.Logger с необходимым уровнем логирования.
-func BuildLogger(level string) (*zap.Logger, error) {
-	// преобразуем текстовый уровень логирования в zap.AtomicLevel
-	lvl, err := zap.ParseAtomicLevel(level)
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse atomic level: %w", err)
-	}
-	// создаём новую конфигурацию логера
-	cfg := zap.NewProductionConfig()
+// Формат вывода логов.
+const (
+	FormatJSON = "json"
+	FormatText = "text"
+)
 
-	// Настройка формата времени
-	cfg.EncoderConfig.EncodeTime = func(t time.Time, enc zapcore.PrimitiveArrayEncoder) {
-		enc.AppendString(t.Format("2006-01-02 15:04:05.000"))
+// Config описывает параметры логгера.
+type Config struct {
+	Level  string // debug, info, warn, error
+	Format string // json или text
+}
+
+// New создаёт slog.Logger, пишущий в w.
+func New(w io.Writer, cfg Config) (*slog.Logger, error) {
+	var level slog.Level
+	if err := level.UnmarshalText([]byte(cfg.Level)); err != nil {
+		return nil, fmt.Errorf("parse log level %q: %w", cfg.Level, err)
 	}
 
-	// Отключение stacktrace
-	cfg.DisableStacktrace = true
+	opts := &slog.HandlerOptions{Level: level}
 
-	// устанавливаем уровень
-	cfg.Level = lvl
-	// создаём логер на основе конфигурации
-	zl, err := cfg.Build()
-	if err != nil {
-		return nil, fmt.Errorf("failed to build config %w", err)
+	var handler slog.Handler
+
+	switch strings.ToLower(cfg.Format) {
+	case FormatJSON:
+		handler = slog.NewJSONHandler(w, opts)
+	case FormatText:
+		handler = slog.NewTextHandler(w, opts)
+	default:
+		return nil, fmt.Errorf("unknown log format %q: want %q or %q", cfg.Format, FormatJSON, FormatText)
 	}
-	return zl, nil
+
+	return slog.New(handler), nil
 }
